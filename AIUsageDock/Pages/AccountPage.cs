@@ -36,7 +36,14 @@ internal sealed class AccountPage : ListPage
             RaiseItemsChanged();
         }
         var signedIn = result.Snapshot is not null || _provider is ManagedClaudeUsageProvider { IsSignedIn: true };
-        IInvokableCommand loginCommand = _account.Service == "claude"
+        IInvokableCommand loginCommand = _catalog.Service is { } service
+            ? new AccountActionCommand($"aiusagedock.service.login.{_account.Slot}", "Sign in", () =>
+            {
+                service.StartLoginAsync(_account.Id).GetAwaiter().GetResult();
+                _ = WatchLoginAsync(service);
+                return "Complete sign-in in the opened window";
+            })
+            : _account.Service == "claude"
             ? new LoginClaudeCommand(_account.Slot, AfterLogin)
             : new LoginCodexCommand(_account.Slot, AfterLogin);
         var login = new ListItem(loginCommand)
@@ -63,11 +70,24 @@ internal sealed class AccountPage : ListPage
         var rename = new ListItem(new RenameBandPage(_catalog, _account.Slot)) { Title = "Rename band" };
         var items = signedIn ? new List<IListItem> { details, refresh, login, rename, remove }
             : new List<IListItem> { login, details, refresh, rename, remove };
-        if (_account.Service == "claude" && signedIn)
+        if (_catalog.Service is null && _account.Service == "claude" && signedIn)
             items.Insert(1, new ListItem(new LoginClaudeCommand(_account.Slot, AfterLogin, openUsage: true))
             { Title = "Open Claude Code for this band", Subtitle = "Run /usage, then exit Claude to refresh this band", Icon = Icon });
         return items.ToArray();
     }
+    private async Task WatchLoginAsync(UsageServiceClient service)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+        try
+        {
+            while ((await service.ReadAsync(_account.Id, false, timeout.Token))?.Status == "signing_in")
+                await Task.Delay(TimeSpan.FromSeconds(2), timeout.Token);
+            if (_refreshBands is not null) await _refreshBands();
+            RaiseItemsChanged();
+        }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException) { }
+    }
+
     internal AccountActionCommand CreateUnbandCommand() =>
         new($"codexusagedock.remove.{_account.Slot}", $"Unband {_provider.DisplayName}", () =>
         {

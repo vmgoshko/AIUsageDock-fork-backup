@@ -11,6 +11,8 @@ internal sealed class UsageHistory(string path)
 {
     private sealed record State(string? Account, List<UsageSample> Samples);
     private readonly object _gate = new();
+    private readonly Func<DateTimeOffset, UsageSample[]>? _remote;
+    public UsageHistory(Func<DateTimeOffset, UsageSample[]> remote) : this(string.Empty) => _remote = remote;
     public string? Error { get; private set; }
 
     public void Record(UsageSnapshot snapshot)
@@ -45,9 +47,11 @@ internal sealed class UsageHistory(string path)
     {
         lock (_gate)
         {
-            try { return Read().Samples.Where(s => s.At >= since).OrderBy(s => s.At).ToArray(); }
+            try { return _remote?.Invoke(since) ?? Read().Samples.Where(s => s.At >= since).OrderBy(s => s.At).ToArray(); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
             { Error = "Usage history could not be read"; return []; }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+            { Error = "Usage history service is unavailable"; return []; }
         }
     }
 

@@ -21,7 +21,7 @@ public sealed partial class AIUsageDockCommandsProvider : CommandProvider, IDisp
     private bool _disposed;
 
     public AIUsageDockCommandsProvider() : this(new AccountCatalog(AccountCatalog.DefaultPath,
-        preserveLegacyProfiles: Directory.Exists(CodexProfiles.Home(1)) || Directory.Exists(CodexProfiles.Home(2))), true) { }
+        preserveLegacyProfiles: Directory.Exists(CodexProfiles.Home(1)) || Directory.Exists(CodexProfiles.Home(2)), service: UsageServiceClient.Load()), true) { }
 
     internal AIUsageDockCommandsProvider(AccountCatalog catalog, bool startTimer,
         Func<CodexAccount, IUsageProvider>? factory = null)
@@ -30,7 +30,7 @@ public sealed partial class AIUsageDockCommandsProvider : CommandProvider, IDisp
         DisplayName = "Codex Usage Dock";
         Icon = IconHelpers.FromRelativePath("Assets/Square44x44Logo.png");
         _catalog = catalog;
-        _factory = factory ?? (account => account.Service == "claude"
+        _factory = factory ?? (account => _catalog.Service is { } service ? new RemoteUsageProvider(service, account) : account.Service == "claude"
             ? new ManagedClaudeUsageProvider(account)
             : new CodexUsageProvider(account.Id, account.Name, CodexProfiles.Home(account.Slot)));
         _utilities =
@@ -38,11 +38,13 @@ public sealed partial class AIUsageDockCommandsProvider : CommandProvider, IDisp
             new CommandItem(new AccountActionCommand("codexusagedock.add", "Add Codex band", () =>
             {
                 var account = _catalog.Add();
+                if (_catalog.Service is { } service) service.StartLoginAsync(account.Id).GetAwaiter().GetResult();
                 return $"{account.Name} added. Pin it under Settings → Dock → Bands, then click it to sign in.";
             })) { Title = "Add Codex band", Subtitle = "Create a separate account band without signing in", Icon = new IconInfo("\uE710") },
             new CommandItem(new AccountActionCommand("codexusagedock.add.claude", "Add Claude band", () =>
             {
                 var account = _catalog.Add("claude");
+                if (_catalog.Service is { } service) service.StartLoginAsync(account.Id).GetAwaiter().GetResult();
                 return $"{account.Name} added. Pin it in Settings → Dock → Bands, then click it to sign in.";
             })) { Title = "Add Claude band", Subtitle = "Separate Claude login", Icon = new IconInfo("\uE710") },
             new CommandItem(new RefreshAllCommand(() => RefreshAsync(true))) { Title = "Refresh AI usage" },
@@ -66,6 +68,7 @@ public sealed partial class AIUsageDockCommandsProvider : CommandProvider, IDisp
                     {
                         if (entry.Provider is CodexUsageProvider codex) codex.DisplayName = account.Name;
                         if (entry.Provider is ManagedClaudeUsageProvider claude) claude.DisplayName = account.Name;
+                        if (entry.Provider is RemoteUsageProvider remote) remote.DisplayName = account.Name;
                         if (entry.Command is CommandItem command) command.Title = $"{account.Name} usage";
                         if (entry.Command.Command is AccountPage existingPage) existingPage.UpdateName(account.Name);
                         entry.Band.UpdateName(account.Name);
@@ -106,6 +109,9 @@ public sealed partial class AIUsageDockCommandsProvider : CommandProvider, IDisp
         if (Interlocked.Exchange(ref _refreshing, 1) == 1) return;
         try
         {
+            try { await _catalog.SyncAsync(); }
+            catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException) { }
+
             // Bound simultaneous CLI processes regardless of the number of accounts.
             foreach (var entry in Snapshot())
             {
