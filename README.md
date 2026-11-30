@@ -1,8 +1,22 @@
 # Codex Usage Dock
 
-Локальная адаптация [AI Usage Dock](https://github.com/GChavez0210/AIUsageDock), лицензия MIT.
+**Codex Usage Dock** — отдельное расширение для Microsoft Command Palette. Оно показывает лимиты нескольких аккаунтов Codex и Claude, их историю и время сброса. Каждый аккаунт можно закрепить как отдельную плашку.
 
-## Плашки
+[AI Usage Service](https://github.com/vmgoshko/aiusageservice) — самостоятельный фоновый сборщик с локальным REST API. Когда Dock подключён к нему, сервис собирает показания и хранит историю, а расширение показывает данные и позволяет управлять профилями. Эти же показания могут читать Kindle Dashboard и другие приложения.
+
+## Подключение AI Usage Service
+
+1. Установите и запустите сервис под своим пользователем Windows. Для переноса существующих профилей и истории используйте параметр установщика `-ImportDock`.
+2. Выполните `& "$env:LOCALAPPDATA\Programs\AIUsageService\AIUsageService.exe" access create --name CommandPalette --scope manage`.
+3. Сохраните полученные поля `url` и `token` в `%USERPROFILE%\.codex-usage-dock\service.json` и перезапустите Command Palette.
+
+Команды `Add Codex band` и `Add Claude band` создают профиль в сервисе и запускают вход. Существующие плашки сохраняют привязки к профилям после импорта.
+
+При отсутствии `service.json` Dock использует встроенный сборщик.
+
+## Встроенный сборщик
+
+### Плашки
 
 1. В Command Palette выполните `Add Codex band`. Повторяйте для любого числа аккаунтов.
 2. В Settings → Dock → Bands закрепите созданную `Codex N usage`.
@@ -25,7 +39,7 @@
 Только иконка Codex в плашке становится жёлтой при остатке 20% и ниже, красной при 5% и ниже.
 Цвет определяется по наименьшему остатку среди доступных окон лимита (включая неделю).
 
-## Авторизация
+### История и авторизация Codex
 
 На странице `Usage, history and reset times` под компактным блоком текущих лимитов
 показывается график использованного лимита Codex или Claude за последние 24 часа: зелёный — 5 часов,
@@ -42,7 +56,7 @@ Codex CLI отвечает за вход, хранение и обновлени
 Лимиты запрашиваются через account/read и account/rateLimits/read без задач модели.
 Для смены аккаунта нажмите `Sign in to a different account` на его странице.
 
-## Claude
+### Claude
 
 `Add Claude band` создаёт плашку без авторизации. Закрепите её в Dock, нажмите на неё
 и выберите `Sign in to Claude`. Вход выполняется через `claude auth login --claudeai`.
@@ -62,8 +76,7 @@ Claude. Проверка лимитов не расходует запросы �
 
 ## Сборка
 
-Windows 11, .NET 10 SDK, Command Palette с Dock и Codex CLI.
-Используется CLI из локальной установки Codex desktop, затем из PATH.
+Для сборки нужны Windows 11 и .NET 10 SDK. Для запуска расширения нужен Command Palette с Dock. Встроенный сборщик ищет Codex CLI сначала в локальной установке Codex desktop, затем в PATH.
 
 ```powershell
 .\build.ps1
@@ -72,4 +85,8 @@ Windows 11, .NET 10 SDK, Command Palette с Dock и Codex CLI.
 
 Установка перезапускает Command Palette. Пакет: VMGos.CodexUsageDock.
 Профили вне AppData обходят виртуализацию MSIX и сохраняются при переустановке.
-Оригинальная лицензия и THIRD_PARTY_NOTICES.md сохранены.
+## Происхождение и лицензии
+
+Расширение основано на [AI Usage Dock Габриэля Чавеса и участников проекта](https://github.com/GChavez0210/AIUsageDock). Из оригинала взяты каркас расширения, часть интерфейса и сборщики. Поддержка нескольких профилей, история лимитов и интеграция с AI Usage Service развиваются в этом репозитории.
+
+Оригинальный [LICENSE](LICENSE) MIT, [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) и [лицензии сторонних компонентов](LICENSES/) входят в исходники и установочный пакет MSIX.
